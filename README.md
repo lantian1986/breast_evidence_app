@@ -1,4 +1,15 @@
-# Breast Evidence 0.1.5
+# Breast Evidence 0.1.6
+
+[当日开发记录](docs/2026-12-23.md) · [后续开发清单](docs/NEXT.md)
+
+Windows x64 便携包在 dist/BreastEvidence-0.1.6-Windows-x64.zip，解压至可写目录，运行 BreastEvidence.exe。 [备份、恢复和换机说明](docs/PORTABLE.txt)
+
+- 点击「备份与迁移」或用 --backup 打开数据管理。退出应用后可用 --backup-to 加已存在的目标文件夹路径进行离线备份。
+- .bebak 是未加密 ZIP 容器，包含 SQLite 在线快照、按内容去重的 papers 和 SHA-256 清单。只恢复可信备份。校验可发现文件损坏，不能证明来源可信。
+- 整库恢复前展示数量，替换时将旧目录保存在 backups。首次复制旧库后各版本独立保存。
+- Windows PowerShell 7 中运行 ./build.ps1 完成测试、release 构建及白名单打包。依赖 MSVC x64、Windows SDK 和 VC Redist，使用 cargo 锁文件。
+
+## 0.1.5 说明
 
 打开 dist/v0.1.5/BreastEvidence.exe，选择左侧「腋窝研究比较」。命令行加 --compare 可直接进入。支持快捷分组、增减研究列、五维切换、复制当前对照表和查看来源。滚动至底部点击原始出处。比较页使用 evidence/comparison.txt 固定核对数据，独立于个人卡片修改。参见 [横向对照表](docs/COMPARISON.md)。
 

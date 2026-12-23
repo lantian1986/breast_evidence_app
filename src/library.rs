@@ -425,6 +425,31 @@ fn pdf_and_guideline() -> Fallible<()> {
         .unwrap();
     assert!(d.hidden);
     assert_eq!(d.links, vec![(8, 2)]);
+    let tmp = tempfile::tempdir()?;
+    let p = crate::backup::prepare(tmp.path(), &dir)?;
+    crate::backup::recover(tmp.path())?;
+    crate::backup::install(tmp.path(), p)?;
+    let output = tmp.path().join("导出位置");
+    fs::create_dir(&output)?;
+    crate::backup::export(tmp.path(), &output)?;
+    let file = fs::read_dir(&output)?.next().unwrap()?.path();
+    let p = crate::backup::prepare(tmp.path(), &file)?;
+    let migrated = Store::open(p.staging.path())?;
+    let linked = migrated
+        .documents()?
+        .into_iter()
+        .find(|doc| doc.owner == owner)
+        .unwrap();
+    assert!(linked.hidden && linked.links == vec![(8, 2)]);
+    assert_eq!(raster(&linked.path, 2)?.get_pixel(100, 100)[0], 255);
+    drop(migrated);
+    drop(p);
+    let original = fs::read(&d.path)?;
+    fs::write(&d.path, b"broken")?;
+    assert!(crate::backup::prepare(tmp.path(), &dir).is_err());
+    fs::remove_file(&d.path)?;
+    assert!(crate::backup::prepare(tmp.path(), &dir).is_err());
+    fs::write(&d.path, original)?;
     db.hide(d.id)?;
     db.cite(&d, 8, 2)?;
     assert!(

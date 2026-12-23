@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
+mod backup;
 mod compare;
 mod input;
+mod panel;
 mod reader;
 const GUIDE: [[&str; 4]; 5] = [
     ["指南名称", "标签（逗号分隔）", "发布机构", "年份 / 版本"],
@@ -29,6 +31,7 @@ const ROWS: [[&str; 4]; 5] = [
 ];
 use input::{TextInput, field};
 struct Desk {
+    panel: panel::Panel,
     comparing: bool,
     mask: u8,
     section: usize,
@@ -54,6 +57,9 @@ impl Desk {
         let open = || -> Result<Store, Box<dyn std::error::Error>> {
             let dir = std::env::current_exe()?.parent().unwrap().join("data");
             std::fs::create_dir_all(&dir)?;
+            if dir.join("evidence.db").exists() != dir.join("personal.db").exists() {
+                return Err("数据文件不完整，请从备份与迁移恢复".into());
+            }
             Ok(Store::open(&dir)?)
         };
         let (db, error) = match open() {
@@ -61,6 +67,10 @@ impl Desk {
             Err(e) => (None, format!("数据库无法打开：{e}")),
         };
         let mut app = Self {
+            panel: panel::Panel {
+                open: std::env::args_os().any(|a| a == "--backup"),
+                ..Default::default()
+            },
             comparing: std::env::args_os().any(|a| a == "--compare"),
             mask: 63,
             section: 0,
@@ -163,13 +173,37 @@ fn row() -> Div {
     div().flex().items_center()
 }
 fn main() {
+    let base = backup::root();
+    let _lock = match backup::lock(&base).and_then(|f| {
+        backup::recover(&base)?;
+        Ok(f)
+    }) {
+        Ok(f) => f,
+        Err(e) => {
+            rfd::MessageDialog::new()
+                .set_title("Breast Evidence")
+                .set_description(format!("请使用可写目录，并检查是否重复启动。{e}"))
+                .show();
+            return;
+        }
+    };
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--backup-to")) {
+        let Some(folder) = args.next() else {
+            std::process::exit(2)
+        };
+        if backup::export(&base, std::path::Path::new(&folder)).is_err() {
+            std::process::exit(1)
+        }
+        return;
+    }
     Application::new().run(|cx| {
         input::bind(cx);
         let bounds = Bounds::centered(None, size(px(1060.), px(650.)), cx);
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Breast Evidence   /   0.1.5".into()),
+                    title: Some("Breast Evidence   /   0.1.6".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -203,6 +237,9 @@ impl Render for Desk {
             ]
         }
         .map(rgb);
+        if self.panel.open {
+            return self.panel_view([paper, side, ink, muted, accent, tint, line], cx);
+        }
         if self.comparing {
             return self.compare_view([paper, side, ink, muted, accent, tint, line], cx);
         }
@@ -335,6 +372,14 @@ impl Render for Desk {
                         .child("编辑中 · 切换页签可继续填写，保存后返回研究库。"),
                 )
             })
+            .when(!editing, |d| {
+                d.child(button(52, false).child("备份与迁移").on_click(cx.listener(
+                    |s, _, _, cx| {
+                        s.panel.open = true;
+                        cx.notify()
+                    },
+                )))
+            })
             .child(
                 button(2, false)
                     .child(if self.dark {
@@ -352,7 +397,7 @@ impl Render for Desk {
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("本地研究库  ·  0.1.5"),
+                    .child("本地研究库  ·  0.1.6"),
             );
         let list = column()
             .w(px(225.))

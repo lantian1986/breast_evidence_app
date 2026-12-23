@@ -1,14 +1,16 @@
 [package]
 name = "breast-evidence"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 
 [dependencies]
+zip = {version = '2.4',default-features=false}
+tempfile = '3'
 sha2="0.10"
 hayro = '0.9'
 image = { version='0.25', default-features=false }
 rfd = '0.15'
-rusqlite = { version = '0.37', features = ['bundled'] }
+rusqlite = { version = '0.37', features = ['bundled','backup'] }
 unicode-segmentation = '1'
 gpui = "=0.2.2"
 
@@ -17,3 +19,9 @@ debug = 0
 incremental = false
 
 
+
+
+[profile.release]
+opt-level = 1
+strip = 'symbols'
+codegen-units = 64

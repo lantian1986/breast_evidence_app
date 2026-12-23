@@ -7,3 +7,8 @@ config/
 *.pdf
 .env*
 dist/
+
+*.bebak
+.rollback/
+.restore-*/
+.instance.lock
