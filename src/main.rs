@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod compare;
 mod input;
 mod reader;
 const GUIDE: [[&str; 4]; 5] = [
@@ -22,12 +23,16 @@ const ROWS: [[&str; 4]; 5] = [
         "研究全称或备注",
     ],
     ["研究类型", "入排标准", "治疗分组", "主要终点"],
-    ["分析人群", "样本量", "年龄分布", "淋巴结状态"],
+    ["分析人群", "样本量", "年龄与基线", "分期与淋巴结特征"],
     ["分析批次", "随访时间", "效应量及区间", "原文出处"],
     ["发表记录", "DOI / PMID", "附件说明", "页码与图表"],
 ];
 use input::{TextInput, field};
 struct Desk {
+    comparing: bool,
+    mask: u8,
+    section: usize,
+    copied: bool,
     docs: Vec<Document>,
     reader: Option<reader::Reader>,
     generation: usize,
@@ -56,6 +61,10 @@ impl Desk {
             Err(e) => (None, format!("数据库无法打开：{e}")),
         };
         let mut app = Self {
+            comparing: std::env::args_os().any(|a| a == "--compare"),
+            mask: 63,
+            section: 0,
+            copied: false,
             docs: vec![],
             reader: None,
             generation: 0,
@@ -160,7 +169,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Breast Evidence   /   0.1.3".into()),
+                    title: Some("Breast Evidence   /   0.1.5".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -194,6 +203,9 @@ impl Render for Desk {
             ]
         }
         .map(rgb);
+        if self.comparing {
+            return self.compare_view([paper, side, ink, muted, accent, tint, line], cx);
+        }
         let button = |id: usize, active: bool| {
             row()
                 .id(("action", id))
@@ -256,6 +268,15 @@ impl Render for Desk {
                                     cx,
                                 )
                             }
+                        })),
+                )
+                .child(
+                    button(51, false)
+                        .child("腋窝研究比较")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.comparing = true;
+                            s.copied = false;
+                            cx.notify()
                         })),
                 )
                 .children(
@@ -331,7 +352,7 @@ impl Render for Desk {
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("本地研究库  ·  0.1.3"),
+                    .child("本地研究库  ·  0.1.5"),
             );
         let list = column()
             .w(px(225.))
@@ -377,6 +398,8 @@ impl Render for Desk {
                                             "{} · {}",
                                             if c.guide {
                                                 "指南"
+                                            } else if c.checked() {
+                                                "已核对"
                                             } else if c.demo {
                                                 "演示"
                                             } else {
@@ -472,7 +495,11 @@ impl Render for Desk {
                 .child(
                     row()
                         .justify_between()
-                        .child(div().text_color(accent).text_xs().child(if demo {
+                        .child(div().text_color(accent).text_xs().child(if c.checked() {
+                            "来源已核对 · 待人工审核"
+                        } else if !c.sources.is_empty() {
+                            "已修改 · 待复核"
+                        } else if demo {
                             "演示 · 未核验"
                         } else {
                             "草稿 · 未核验"
@@ -601,6 +628,25 @@ impl Render for Desk {
                                         d.child(fields[k].clone())
                                     } else {
                                         let mut d = d;
+                                        for (j, (_, original, title, url)) in
+                                            c.sources.iter().enumerate().filter(|(_, v)| v.0 == k)
+                                        {
+                                            let url = url.clone();
+                                            let caption = if original == &c.fields[k] {
+                                                format!("↗ {title}")
+                                            } else {
+                                                format!("已改动 · 原始出处 ↗ {title}")
+                                            };
+                                            d = d.child(
+                                                div()
+                                                    .id(("source", j))
+                                                    .cursor_pointer()
+                                                    .text_xs()
+                                                    .text_color(accent)
+                                                    .child(caption)
+                                                    .on_click(move |_, _, cx| cx.open_url(&url)),
+                                            );
+                                        }
                                         if !c.deleted {
                                             for f in files.iter().filter(|f| !f.hidden) {
                                                 for &(_, page) in

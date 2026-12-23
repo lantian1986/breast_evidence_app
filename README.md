@@ -1,4 +1,16 @@
-# Breast Evidence 0.1.3
+# Breast Evidence 0.1.5
+
+打开 dist/v0.1.5/BreastEvidence.exe，选择左侧「腋窝研究比较」。命令行加 --compare 可直接进入。支持快捷分组、增减研究列、五维切换、复制当前对照表和查看来源。滚动至底部点击原始出处。比较页使用 evidence/comparison.txt 固定核对数据，独立于个人卡片修改。参见 [横向对照表](docs/COMPARISON.md)。
+
+本机新目录的 data 为 0.1.4 独立副本。两个版本后续不会自动同步。
+
+## 0.1.4 说明
+
+运行 dist/v0.1.4/BreastEvidence.exe。新版独立使用同目录 data，已复制本机 0.1.3 数据。不要混用两个版本的数据库。
+
+六项腋窝研究按 [来源核对表](docs/AXILLA.md) 导入。点击字段旁的出处在线查看原始资料，卡片离线可读。修改有来源的字段后提示待复核。仅替换未编辑且未删除的默认演示卡，保留原 ID、收藏及附件。已核对不代表已完成人工审核。
+
+## 0.1.3 使用说明
 
 打开 dist/v0.1.3/BreastEvidence.exe。此次构建已将旧版数据快照复制至新版 data，之后两个版本独立保存。请在新版继续更新，退出后备份整个新版 data 文件夹，包含 papers、evidence.db 与 personal.db。不要用旧程序打开新库。
 

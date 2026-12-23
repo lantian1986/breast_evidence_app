@@ -11,7 +11,7 @@ cargo test --locked -j 4
 if($LASTEXITCODE){exit $LASTEXITCODE}
 cargo build --locked -j 4
 if($LASTEXITCODE){exit $LASTEXITCODE}
-New-Item -ItemType Directory dist/v0.1.3 -Force | Out-Null
-Copy-Item target/debug/breast-evidence.exe dist/v0.1.3/BreastEvidence.exe
+New-Item -ItemType Directory dist/v0.1.5 -Force | Out-Null
+Copy-Item target/debug/breast-evidence.exe dist/v0.1.5/BreastEvidence.exe
 
 

@@ -22,6 +22,7 @@ pub struct Card {
     pub id: String,
     pub fields: Fields,
     pub demo: bool,
+    pub sources: Vec<(usize, String, String, String)>,
     pub guide: bool,
     pub saved: bool,
     pub deleted: bool,
@@ -58,7 +59,7 @@ impl Store {
         let tx = db.transaction()?;
         let ver: i64 = tx.query_row("PRAGMA main.user_version", [], |r| r.get(0))?;
         let pv: i64 = tx.query_row("PRAGMA personal.user_version", [], |r| r.get(0))?;
-        if ver > 2 || pv > 1 {
+        if ver > 3 || pv > 1 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         if pv == 0 {
@@ -81,6 +82,9 @@ impl Store {
  CREATE TABLE documents(id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES trials(id), digest TEXT NOT NULL, name TEXT NOT NULL, pages INTEGER NOT NULL, hidden INTEGER DEFAULT 0, UNIQUE(owner,digest));
  CREATE TABLE citations(doc INTEGER REFERENCES documents(id),field INTEGER CHECK(field BETWEEN 0 AND 19),page INTEGER CHECK(page>=1),PRIMARY KEY(doc,field,page));
  PRAGMA main.user_version=2;")?;
+        }
+        if ver < 3 {
+            seed(&tx)?;
         }
         tx.commit()?;
         Ok(Self(db))
@@ -107,6 +111,14 @@ impl Store {
                 .fields
                 .get_mut(r.get::<_, usize>(5)?)
                 .ok_or(rusqlite::Error::InvalidQuery)? = r.get(6)?;
+        }
+        for c in &mut out {
+            let mut refs=self.0.prepare("SELECT s.field,s.value,f.title,f.url FROM source_fields s JOIN field_sources f USING(trial,field) WHERE trial=? ORDER BY f.rowid")?;
+            c.sources = refs
+                .query_map([&c.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<Result<_>>()?;
         }
         Ok(out)
     }
@@ -428,5 +440,83 @@ fn pdf_and_guideline() -> Fallible<()> {
         fs::remove_file(dir.join(f))?;
     }
     fs::remove_dir(dir)?;
+    Ok(())
+}
+const AXILLA: &str = include_str!("../evidence/axilla.tsv");
+fn seed(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    tx.execute_batch("CREATE TABLE source_fields(trial TEXT REFERENCES trials(id), field INTEGER,value TEXT,PRIMARY KEY(trial,field));
+ CREATE TABLE field_sources(trial TEXT,field INTEGER,title TEXT,url TEXT,PRIMARY KEY(trial,field,url),FOREIGN KEY(trial,field) REFERENCES source_fields(trial,field));")?;
+    for (i, name) in NAMES.iter().enumerate() {
+        let id = format!("demo-{i}");
+        let original:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM trials WHERE id=? AND demo=1 AND guide=0 AND rev=1 AND deleted=0 AND (SELECT value FROM draft_fields WHERE id=? AND field=0)=?)",params![id,id,name],|r|r.get(0))?;
+        if !original {
+            continue;
+        }
+        for row in AXILLA.lines() {
+            let items: Vec<_> = row.split('\t').collect();
+            if items[0] != i.to_string() {
+                continue;
+            }
+            let k = items[1].parse::<usize>().unwrap();
+            tx.execute(
+                "INSERT INTO source_fields VALUES(?,?,?)",
+                params![id, k, items[2]],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO draft_fields VALUES(?,?,?)",
+                params![id, k, items[2]],
+            )?;
+            for pair in items[3..].chunks_exact(2) {
+                tx.execute(
+                    "INSERT INTO field_sources VALUES(?,?,?,?)",
+                    params![id, k, pair[0], pair[1]],
+                )?;
+            }
+        }
+        tx.execute("UPDATE trials SET demo=0,rev=rev+1 WHERE id=?", [id])?;
+    }
+    tx.execute_batch("PRAGMA user_version=3;")?;
+    Ok(())
+}
+impl Card {
+    pub fn checked(&self) -> bool {
+        !self.sources.is_empty()
+            && self
+                .sources
+                .iter()
+                .all(|(k, val, _, _)| self.fields[*k] == *val)
+    }
+}
+#[test]
+fn source_tracking() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    db.execute_batch("ATTACH ':memory:' AS personal;CREATE TABLE personal.favorites(id TEXT);CREATE TABLE trials(id TEXT PRIMARY KEY,demo INTEGER,guide INTEGER,deleted INTEGER,rev INTEGER); CREATE TABLE draft_fields(id TEXT,field INTEGER,value TEXT,PRIMARY KEY(id,field));")?;
+    for (i, name) in NAMES.iter().enumerate() {
+        let id = format!("demo-{i}");
+        db.execute("INSERT INTO trials VALUES(?,1,0,0,1)", [&id])?;
+        db.execute("INSERT INTO draft_fields VALUES(?,0,?)", params![id, name])?;
+    }
+    let tx = db.transaction()?;
+    seed(&tx)?;
+    tx.commit()?;
+    let mut store = Store(db);
+    let mut cards = store.all()?;
+    assert_eq!(cards.len(), 6);
+    for card in &cards {
+        assert!(card.checked() && !card.demo);
+        assert!(card.fields[2].starts_with("NCT"));
+        for k in 0..20 {
+            if k != 1 && k != 18 {
+                assert!(
+                    card.sources
+                        .iter()
+                        .any(|(idx, _, _, url)| *idx == k && url.starts_with("https://"))
+                );
+            }
+        }
+    }
+    cards[0].fields[14] = "modified".into();
+    store.save(&cards[0])?;
+    assert!(!store.all()?[0].checked());
     Ok(())
 }
