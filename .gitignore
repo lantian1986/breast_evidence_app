@@ -1,0 +1,9 @@
+.build/
+target/
+data/
+backups/
+config/
+*.db*
+*.pdf
+.env*
+dist/
