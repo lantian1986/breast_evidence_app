@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod backup;
+mod center;
 mod compare;
+mod ids;
 mod input;
 mod panel;
 mod reader;
@@ -31,6 +33,7 @@ const ROWS: [[&str; 4]; 5] = [
 ];
 use input::{TextInput, field};
 struct Desk {
+    center: center::Center,
     panel: panel::Panel,
     comparing: bool,
     mask: u8,
@@ -67,6 +70,7 @@ impl Desk {
             Err(e) => (None, format!("数据库无法打开：{e}")),
         };
         let mut app = Self {
+            center: center::Center::new(cx),
             panel: panel::Panel {
                 open: std::env::args_os().any(|a| a == "--backup"),
                 ..Default::default()
@@ -203,7 +207,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Breast Evidence   /   0.1.6".into()),
+                    title: Some("Breast Evidence   /   0.1.7".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -227,16 +231,10 @@ impl Render for Desk {
         if self.reader.is_some() {
             return self.reader_view(cx);
         }
-        let [paper, side, ink, muted, accent, tint, line] = if self.dark {
-            [
-                0x192327, 0x131c20, 0xe6efee, 0xa7babd, 0x74daca, 0x233e40, 0x314146,
-            ]
-        } else {
-            [
-                0xffffff, 0xf4f7f7, 0x19323b, 0x586f78, 0x006d65, 0xe1f3ef, 0xe1e9e9,
-            ]
+        let [paper, side, ink, muted, accent, tint, line] = palette(self.dark);
+        if self.center.open {
+            return self.import_view([paper, side, ink, muted, accent, tint, line], cx);
         }
-        .map(rgb);
         if self.panel.open {
             return self.panel_view([paper, side, ink, muted, accent, tint, line], cx);
         }
@@ -261,9 +259,8 @@ impl Render for Desk {
             .iter()
             .filter(|c| c.matches(self.scope, &q, &self.tag))
             .collect();
-        if !visible.iter().any(|c| c.id == self.selected) && !editing {
-            self.selected = visible.first().map(|c| c.id.clone()).unwrap_or_default();
-            self.tab = 0;
+        if !editing {
+            reconcile(&visible, &mut self.selected, &mut self.tab);
         }
         let tags: std::collections::BTreeSet<_> = self
             .cards
@@ -307,6 +304,13 @@ impl Render for Desk {
                             }
                         })),
                 )
+                .child(button(53, true).child("智能导入中心").on_click(cx.listener(
+                    |s, _, _, cx| {
+                        s.center.open = true;
+                        s.center.guide = s.scope == 3;
+                        cx.notify()
+                    },
+                )))
                 .child(
                     button(51, false)
                         .child("腋窝研究比较")
@@ -397,7 +401,7 @@ impl Render for Desk {
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("本地研究库  ·  0.1.6"),
+                    .child("本地研究库  ·  0.1.7"),
             );
         let list = column()
             .w(px(225.))
@@ -752,8 +756,66 @@ impl Render for Desk {
             .text_color(ink)
             .font_family("Microsoft YaHei")
             .text_sm()
+            .when(!editing, |d| {
+                d.on_drop(cx.listener(|s, p: &ExternalPaths, _, cx| {
+                    s.center.open = true;
+                    s.center.guide = s.scope == 3;
+                    s.center.detail = None;
+                    s.batch(0, p.paths().to_vec(), cx);
+                }))
+            })
             .child(nav)
             .when(!editing, |d| d.child(list))
             .child(detail)
+    }
+}
+
+fn palette(dark: bool) -> [Rgba; 7] {
+    if dark {
+        [
+            0x192327, 0x131c20, 0xe6efee, 0xa7babd, 0x74daca, 0x233e40, 0x314146,
+        ]
+    } else {
+        [
+            0xffffff, 0xf4f7f7, 0x19323b, 0x586f78, 0x006d65, 0xe1f3ef, 0xe1e9e9,
+        ]
+    }
+    .map(rgb)
+}
+fn reconcile(visible: &[&Card], selected: &mut String, tab: &mut usize) {
+    if !visible.iter().any(|c| c.id == *selected) {
+        *selected = visible.first().map(|c| c.id.clone()).unwrap_or_default();
+        *tab = 0;
+    }
+}
+#[cfg(test)]
+mod navigation_tests {
+    use super::{Card, palette, reconcile};
+    #[test]
+    fn selection_empty_favorites_and_theme() {
+        let a = Card {
+            id: "a".into(),
+            ..Default::default()
+        };
+        let b = Card {
+            id: "b".into(),
+            ..Default::default()
+        };
+        let mut id = "a".to_string();
+        let mut tab = 3;
+        reconcile(&[&b], &mut id, &mut tab);
+        assert_eq!(id, "b");
+        assert_eq!(tab, 0);
+        let saved: Vec<_> = [&a, &b]
+            .into_iter()
+            .filter(|c| c.matches(1, "", ""))
+            .collect();
+        reconcile(&saved, &mut id, &mut tab);
+        assert!(id.is_empty());
+        let light = palette(false);
+        let dark = palette(true);
+        assert_ne!(light[0], dark[0]);
+        assert_ne!(light[2], dark[2]);
+        assert_eq!(light, palette(false));
     }
 }

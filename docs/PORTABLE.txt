@@ -1,8 +1,11 @@
-Breast Evidence 0.1.6  |  Windows x64 便携版
+Breast Evidence 0.1.7  |  Windows x64 便携版
 
 启动
 将 ZIP 全部解压到可写的本地文件夹，双击 BreastEvidence.exe。不要从压缩包内直接启动。建议使用较新的 Windows 10 或 Windows 11，支持 Direct3D 11 的显卡和驱动。运行不需要安装 Rust、Python 或数据库服务。程序未签名。
 首次启动会在程序旁创建 data，内置六项腋窝研究资料和比较表，待人工审核。比较页使用内置数据，不随个人卡片修改。
+
+导入资料
+点击左侧「智能导入中心」，选择文件、文件夹或拖入资料。点击识别编号可处理 PMID 或 DOI，联网获取题名仅发送编号。请先检查预览。详见 IMPORT.md 与 import-example.json。
 
 日常备份
 1. 保存编辑中的卡片，打开左侧「备份与迁移」。

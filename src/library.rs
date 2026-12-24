@@ -1,3 +1,5 @@
+#[path = "import.rs"]
+pub mod intake;
 pub const NAMES: [&str; 6] = [
     "ACOSOG Z0011",
     "AMAROS",
@@ -127,6 +129,11 @@ impl Store {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let tx = self.0.transaction()?;
+        let id = Self::write_card(&tx, c)?;
+        tx.commit()?;
+        Ok(id)
+    }
+    fn write_card(tx: &Connection, c: &Card) -> Result<String> {
         let id = if c.id.is_empty() {
             tx.query_row(
                 "INSERT INTO trials(id,demo,guide) VALUES(lower(hex(randomblob(16))),0,?) RETURNING id",
@@ -149,7 +156,6 @@ impl Store {
                 params![id, k, v.trim()],
             )?;
         }
-        tx.commit()?;
         Ok(id)
     }
     pub fn toggle(&self, c: &Card, trash: bool) -> Result<()> {
@@ -249,11 +255,25 @@ impl Store {
             .join("papers")
     }
     pub fn import(&self, owner: &str, path: &Path) -> Fallible<()> {
+        Self::write_pdf(&self.0, owner, path, None)
+    }
+    fn write_pdf(
+        db: &Connection,
+        owner: &str,
+        path: &Path,
+        expected: Option<&str>,
+    ) -> Fallible<()> {
         let data = fs::read(path)?;
         let digest = hash(&data);
         let count = std::panic::catch_unwind(|| parse(data.clone()).map(|p| p.pages().len()))
             .map_err(|_| "无法读取 PDF")??;
-        let folder = self.folder();
+        if expected.is_some_and(|h| h != digest) {
+            return Err("PDF 内容已变化".into());
+        }
+        let folder = Path::new(db.path().unwrap())
+            .parent()
+            .unwrap()
+            .join("papers");
         fs::create_dir_all(&folder)?;
         let dest = folder.join(format!("{digest}.pdf"));
         if !dest.exists() {
@@ -267,7 +287,7 @@ impl Store {
         } else if hash(&fs::read(&dest)?) != digest {
             return Err("已有附件校验失败".into());
         }
-        self.0.execute("INSERT INTO documents(owner,digest,name,pages) VALUES(?,?,?,?) ON CONFLICT(owner,digest) DO UPDATE SET hidden=0",params![owner,digest,path.file_name().unwrap().to_string_lossy(),count])?;
+        db.execute("INSERT INTO documents(owner,digest,name,pages) VALUES(?,?,?,?) ON CONFLICT(owner,digest) DO UPDATE SET hidden=0",params![owner,digest,path.file_name().unwrap().to_string_lossy(),count])?;
         Ok(())
     }
     pub fn documents(&self) -> Result<Vec<Document>> {
@@ -400,6 +420,30 @@ fn pdf_and_guideline() -> Fallible<()> {
         "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF"
     )?;
     fs::write(&path, pdf)?;
+    let pack = tempfile::tempdir()?;
+    let f = pack.path().join("PMID 28898379.pdf");
+    fs::copy(&path, &f)?;
+    let raw = intake::scan(vec![f.clone()], String::new(), false);
+    assert_eq!(raw[0].ids(), ["28898379"]);
+    let mut dest = Store::open(pack.path())?;
+    assert!(matches!(
+        intake::plan(&raw[0], &dest.all()?, &[]),
+        intake::Plan::Attach(_, _)
+    ));
+    let j = pack.path().join("关联.json");
+    fs::write(
+        &j,
+        r#"{"version":1,"records":[{"kind":"guide","title":"测试引用","pdf":"PMID 28898379.pdf","citations":{"recommendation":[2]}},{"kind":"trial","title":"错误","pdf":"PMID 28898379.pdf","citations":{"results":[3]}}]}"#,
+    )?;
+    let input = intake::scan(vec![j], String::new(), false);
+    assert!(!input[1].error.is_empty());
+    fs::write(&f, b"changed")?;
+    assert!(dest.commit_item(&input[0]).is_err());
+    assert_eq!(dest.all()?.len(), 6);
+    fs::copy(&path, &f)?;
+    dest.commit_item(&input[0])?;
+    assert_eq!(dest.documents()?[0].links, vec![(8, 2)]);
+    assert!(dest.commit_item(&raw[0]).is_err());
     db.import(&owner, &path)?;
     db.import(&owner, &path)?;
     db.import("demo-0", &path)?;

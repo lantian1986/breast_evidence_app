@@ -1,4 +1,8 @@
-# Breast Evidence 0.1.6
+# Breast Evidence 0.1.7
+
+打开 dist/v0.1.7/BreastEvidence.exe，选择「智能导入中心」。[使用说明及 JSON 字段](docs/IMPORT.md) · [示例证据包](docs/import-example.json)。本地导入不需要网络，联网查询使用 Windows 系统 curl。批量导入前建议创建备份。
+
+## 0.1.6 说明
 
 [当日开发记录](docs/2026-12-23.md) · [后续开发清单](docs/NEXT.md)
 

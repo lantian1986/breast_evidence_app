@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "kind": "trial",
+      "title": "【演示】研究导入样例",
+      "tags": [
+        "演示"
+      ],
+      "fields": {
+        "description": "仅供验证导入流程，不含临床数据"
+      }
+    },
+    {
+      "kind": "guide",
+      "title": "【演示】指南导入样例",
+      "tags": [
+        "演示"
+      ],
+      "fields": {
+        "version": "演示版",
+        "organization": "示例机构",
+        "notes": "仅用于测试"
+      }
+    }
+  ]
+}
