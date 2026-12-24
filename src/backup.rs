@@ -108,7 +108,7 @@ fn check(dir: &Path) -> Fallible<String> {
         file_ok(&path)?;
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let v: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if !(1..=[3, 1][i]).contains(&v) {
+        if !(1..=[4, 1][i]).contains(&v) {
             return Err(format!("{name} 数据版本不兼容：{v}").into());
         }
         if db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? != "ok"
@@ -120,6 +120,19 @@ fn check(dir: &Path) -> Fallible<String> {
     let db = Store::open(dir)?;
     let cards = db.all()?;
     let docs = db.documents()?;
+    for c in &cards {
+        for r in c.chapters.iter().flat_map(|ch| &ch.recommendations) {
+            if let Some(p) = r.page {
+                if !docs.iter().any(|d| {
+                    d.owner == c.id
+                        && d.path.file_stem().unwrap_or_default().to_string_lossy() == r.pdf
+                        && p <= d.pages
+                }) {
+                    return Err("指南推荐与附件页码不匹配".into());
+                }
+            }
+        }
+    }
     for doc in &docs {
         if !doc.path.is_file()
             || doc.pages == 0

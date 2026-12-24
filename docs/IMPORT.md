@@ -19,3 +19,6 @@
 - pdf 为同目录或子目录中一份 PDF 的相对路径，例如 papers/article.pdf。citations 为字段与 PDF 物理页序号数组的映射，从 1 开始。例如 "citations":{"results":[2,3]}。文件缺失、越界页码和上级目录路径会阻止本条写入。
 
 备份文件 .bebak 仍从「备份与迁移」恢复。JSON 不是整库备份。
+
+V0.1.8 支持指南 chapters 和 recommendations 数组，详见 [指南说明](GUIDES.md) 和 [双版本示例](guide-example.json)。
+V0.1.9 支持逐页解析和可选的 [AI 结构化提取](AI.md)。确认发送会把该 PDF 可读取的全文与页码提交给所配置的模型。

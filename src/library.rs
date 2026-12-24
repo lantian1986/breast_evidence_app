@@ -1,3 +1,5 @@
+#[path = "guide.rs"]
+pub mod guide;
 #[path = "import.rs"]
 pub mod intake;
 pub const NAMES: [&str; 6] = [
@@ -26,6 +28,8 @@ pub struct Card {
     pub demo: bool,
     pub sources: Vec<(usize, String, String, String)>,
     pub guide: bool,
+    pub series: String,
+    pub chapters: Vec<guide::Chapter>,
     pub saved: bool,
     pub deleted: bool,
     pub rev: i64,
@@ -43,9 +47,11 @@ impl Card {
             && (scope != 1 || self.saved)
             && (tag.is_empty() || self.tags().any(|t| t == tag))
             && q.split_whitespace().all(|word| {
-                self.fields
-                    .iter()
-                    .any(|v| v.to_lowercase().contains(&word.to_lowercase()))
+                (self.guide && self.chapters_match(&word.to_lowercase()))
+                    || self
+                        .fields
+                        .iter()
+                        .any(|v| v.to_lowercase().contains(&word.to_lowercase()))
             })
     }
 }
@@ -61,7 +67,7 @@ impl Store {
         let tx = db.transaction()?;
         let ver: i64 = tx.query_row("PRAGMA main.user_version", [], |r| r.get(0))?;
         let pv: i64 = tx.query_row("PRAGMA personal.user_version", [], |r| r.get(0))?;
-        if ver > 3 || pv > 1 {
+        if ver > 4 || pv > 1 {
             return Err(rusqlite::Error::InvalidQuery);
         }
         if pv == 0 {
@@ -87,6 +93,9 @@ impl Store {
         }
         if ver < 3 {
             seed(&tx)?;
+        }
+        if ver < 4 {
+            guide::migrate(&tx)?;
         }
         tx.commit()?;
         Ok(Self(db))
@@ -115,6 +124,9 @@ impl Store {
                 .ok_or(rusqlite::Error::InvalidQuery)? = r.get(6)?;
         }
         for c in &mut out {
+            if c.guide {
+                c.load_book(&self.0)?;
+            }
             let mut refs=self.0.prepare("SELECT s.field,s.value,f.title,f.url FROM source_fields s JOIN field_sources f USING(trial,field) WHERE trial=? ORDER BY f.rowid")?;
             c.sources = refs
                 .query_map([&c.id], |r| {
@@ -155,6 +167,9 @@ impl Store {
                 "INSERT OR REPLACE INTO draft_fields VALUES(?,?,?)",
                 params![id, k, v.trim()],
             )?;
+        }
+        if c.guide {
+            c.write_book(tx, &id)?;
         }
         Ok(id)
     }
@@ -433,7 +448,7 @@ fn pdf_and_guideline() -> Fallible<()> {
     let j = pack.path().join("关联.json");
     fs::write(
         &j,
-        r#"{"version":1,"records":[{"kind":"guide","title":"测试引用","pdf":"PMID 28898379.pdf","citations":{"recommendation":[2]}},{"kind":"trial","title":"错误","pdf":"PMID 28898379.pdf","citations":{"results":[3]}}]}"#,
+        r#"{"version":1,"records":[{"kind":"guide","title":"测试引用","chapters":[{"title":"测试章节","recommendations":[{"text":"示例","page":2}]}],"pdf":"PMID 28898379.pdf","citations":{"recommendation":[2]}},{"kind":"trial","title":"错误","pdf":"PMID 28898379.pdf","citations":{"results":[3]}}]}"#,
     )?;
     let input = intake::scan(vec![j], String::new(), false);
     assert!(!input[1].error.is_empty());
@@ -443,6 +458,16 @@ fn pdf_and_guideline() -> Fallible<()> {
     fs::copy(&path, &f)?;
     dest.commit_item(&input[0])?;
     assert_eq!(dest.documents()?[0].links, vec![(8, 2)]);
+    let item = dest.all()?.remove(0);
+    assert_eq!(item.chapters[0].recommendations[0].page, Some(2));
+    let fork = item.next_version("新版", "");
+    assert_eq!(fork.chapters[0].recommendations[0].page, None);
+    let tmpfile_dir = tempfile::tempdir()?;
+    let staged = crate::backup::prepare(tmpfile_dir.path(), pack.path())?;
+    assert_eq!(
+        Store::open(staged.staging.path())?.all()?[0].chapters,
+        item.chapters
+    );
     assert!(dest.commit_item(&raw[0]).is_err());
     db.import(&owner, &path)?;
     db.import(&owner, &path)?;

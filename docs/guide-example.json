@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "kind": "guide",
+      "title": "【演示】指南章节与版本练习",
+      "tags": [
+        "演示"
+      ],
+      "fields": {
+        "version": "演示 A",
+        "organization": "示例机构",
+        "changes": "初始演示",
+        "previous": ""
+      },
+      "chapters": [
+        {
+          "title": "第一章 · 场景整理",
+          "recommendations": [
+            {
+              "scenario": "示例场景甲",
+              "text": "【演示】用于检查推荐展示，不构成诊疗建议。",
+              "strength": "示例标记",
+              "grade": "原分级占位",
+              "limits": "仅供界面演示",
+              "studies": "SOUND",
+              "location": "示例章节"
+            },
+            {
+              "scenario": "示例场景乙",
+              "text": "【演示】初始条目乙"
+            }
+          ]
+        },
+        {
+          "title": "第二章 · 资料核对",
+          "recommendations": [
+            {
+              "text": "【演示】请核对原始指南出处。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "guide",
+      "title": "【演示】指南章节与版本练习",
+      "tags": [
+        "演示"
+      ],
+      "fields": {
+        "version": "演示 B",
+        "organization": "示例机构",
+        "changes": "修订第二条并增加一条示例",
+        "previous": "演示 A"
+      },
+      "chapters": [
+        {
+          "title": "第一章 · 场景整理",
+          "recommendations": [
+            {
+              "scenario": "示例场景甲",
+              "text": "【演示】用于检查推荐展示，不构成诊疗建议。",
+              "strength": "示例标记",
+              "grade": "原分级占位",
+              "limits": "仅供界面演示",
+              "studies": "SOUND",
+              "location": "示例章节"
+            },
+            {
+              "scenario": "示例场景乙",
+              "text": "【演示】修订后的条目乙"
+            }
+          ]
+        },
+        {
+          "title": "第二章 · 资料核对",
+          "recommendations": [
+            {
+              "text": "【演示】请核对原始指南出处。"
+            },
+            {
+              "text": "【演示】本版本新增条目。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+#[path = "ai.rs"]
+pub mod ai;
 use super::*;
 use crate::ids::{identifiers, lookup, valid};
 use serde::Deserialize;
@@ -11,6 +13,8 @@ struct Pack {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default)]
+    chapters: Vec<guide::Chapter>,
     title: String,
     kind: String,
     #[serde(default)]
@@ -256,6 +260,35 @@ fn record(v: serde_json::Value, path: &Path) -> Fallible<Item> {
             f[17] = format!("{} {key} {id}", f[17]).trim().into();
         }
     }
+    if !guide && !r.chapters.is_empty() {
+        return Err("章节只适用于指南".into());
+    }
+    i.card.chapters = r.chapters;
+    for rec in i
+        .card
+        .chapters
+        .iter_mut()
+        .flat_map(|s| &mut s.recommendations)
+    {
+        if !rec.pdf.is_empty() {
+            return Err("请在记录顶层指定 PDF".into());
+        }
+        if let Some(p) = rec.page {
+            let (_, digest, n) = i.pdf.as_ref().ok_or("带页码的推荐必须附 PDF")?;
+            if p == 0 || p > *n {
+                return Err("推荐页码超出 PDF 范围".into());
+            }
+            rec.pdf = digest.clone();
+        }
+    }
+    i.card.validate_chapters()?;
+    if !i.card.chapters.is_empty() {
+        i.note = format!(
+            "{} 章 · {} 条推荐",
+            i.card.chapters.len(),
+            i.card.count_recs()
+        );
+    }
     i.selected = true;
     Ok(i)
 }
@@ -400,7 +433,9 @@ pub fn plan(i: &Item, cards: &[Card], docs: &[Document]) -> Plan {
     if cards.iter().any(|c| {
         i.card.guide == c.guide
             && f[0].eq_ignore_ascii_case(&c.fields[0])
-            && (!c.guide || f[3] == c.fields[3])
+            && (!c.guide
+                || (f[2].eq_ignore_ascii_case(&c.fields[2])
+                    && f[3].eq_ignore_ascii_case(&c.fields[3])))
     }) {
         return Plan::Skip("同名记录已存在（含回收站）".into());
     }
@@ -452,7 +487,11 @@ pub fn preview(items: &[Item], cards: &[Card], docs: &[Document]) -> Vec<Plan> {
                 "name:{}:{}:{}",
                 i.card.guide,
                 i.card.fields[0].to_lowercase(),
-                if i.card.guide { &i.card.fields[3] } else { "" }
+                if i.card.guide {
+                    format!("{}:{}", i.card.fields[2], i.card.fields[3]).to_lowercase()
+                } else {
+                    String::new()
+                }
             ));
             if keys.iter().any(|k| seen.contains(k)) {
                 return Plan::Skip("同批重复或同一研究，请核对".into());

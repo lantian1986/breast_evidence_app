@@ -1,4 +1,9 @@
-# Breast Evidence 0.1.7
+# Breast Evidence 0.1.9
+
+运行 dist/v0.1.9/BreastEvidence.exe。智能导入中心支持本地 PDF 全文解析和可选的 AI 研究、指南提取。[模型配置与核对流程](docs/AI.md)
+
+进入临床指南，保存卡片后选择「章节与版本」。支持多条推荐、原文定位、另存新版与版本对照。[指南使用说明](docs/GUIDES.md) · [双版本 JSON 示例](docs/guide-example.json)
+## 0.1.7 说明
 
 打开 dist/v0.1.7/BreastEvidence.exe，选择「智能导入中心」。[使用说明及 JSON 字段](docs/IMPORT.md) · [示例证据包](docs/import-example.json)。本地导入不需要网络，联网查询使用 Windows 系统 curl。批量导入前建议创建备份。
 
@@ -15,7 +20,7 @@ Windows x64 便携包在 dist/BreastEvidence-0.1.6-Windows-x64.zip，解压至�
 
 ## 0.1.5 说明
 
-打开 dist/v0.1.5/BreastEvidence.exe，选择左侧「腋窝研究比较」。命令行加 --compare 可直接进入。支持快捷分组、增减研究列、五维切换、复制当前对照表和查看来源。滚动至底部点击原始出处。比较页使用 evidence/comparison.txt 固定核对数据，独立于个人卡片修改。参见 [横向对照表](docs/COMPARISON.md)。
+从 V0.1.8 起，在「临床研究库」右上角选择「专题比较」→「腋窝管理研究比较（6项）」。命令行加 --compare 可直接进入。支持快捷分组、增减研究列、五维切换、复制当前对照表和查看来源。滚动至底部点击原始出处。比较页使用 evidence/comparison.txt 固定核对数据，独立于个人卡片修改。参见 [横向对照表](docs/COMPARISON.md)。
 
 本机新目录的 data 为 0.1.4 独立副本。两个版本后续不会自动同步。
 
@@ -50,4 +55,3 @@ Windows x64，Rust stable MSVC，VS 2022 C++ Build Tools 与 Windows SDK。Power
 
 [原始路线图](docs/ROADMAP.md)保留了规划时的环境描述，当前实现以本文件为准。
 [架构](docs/ARCHITECTURE.md) · [数据库草案](docs/DATABASE.md)
-

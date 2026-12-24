@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod backup;
+mod book;
 mod center;
 mod compare;
 mod ids;
@@ -33,8 +34,10 @@ const ROWS: [[&str; 4]; 5] = [
 ];
 use input::{TextInput, field};
 struct Desk {
+    book: Option<book::Book>,
     center: center::Center,
     panel: panel::Panel,
+    topics_open: bool,
     comparing: bool,
     mask: u8,
     section: usize,
@@ -70,11 +73,13 @@ impl Desk {
             Err(e) => (None, format!("数据库无法打开：{e}")),
         };
         let mut app = Self {
+            book: None,
             center: center::Center::new(cx),
             panel: panel::Panel {
                 open: std::env::args_os().any(|a| a == "--backup"),
                 ..Default::default()
             },
+            topics_open: false,
             comparing: std::env::args_os().any(|a| a == "--compare"),
             mask: 63,
             section: 0,
@@ -86,7 +91,11 @@ impl Desk {
             error,
             cards: vec![],
             selected: String::new(),
-            scope: 0,
+            scope: if std::env::args_os().any(|a| a == "--guides" || a == "--guide-book") {
+                3
+            } else {
+                0
+            },
             tab: 0,
             dark: false,
             search,
@@ -94,6 +103,14 @@ impl Desk {
             edit: None,
         };
         app.reload();
+        if std::env::args_os().any(|a| a == "--guide-book") {
+            app.book = app
+                .cards
+                .iter()
+                .find(|x| x.guide && !x.deleted)
+                .cloned()
+                .map(book::Book::new);
+        }
         app
     }
     fn reload(&mut self) {
@@ -115,6 +132,7 @@ impl Desk {
         }
     }
     fn reset(&mut self, cx: &mut Context<Self>) {
+        self.topics_open = false;
         self.search.update(cx, |t, cx| {
             t.reset();
             cx.notify()
@@ -140,7 +158,22 @@ impl Desk {
         }
         if c.fields[0].is_empty() {
             self.tab = 0;
-            self.error = "请填写研究简称".into();
+            self.error = "请填写名称".into();
+            cx.notify();
+            return;
+        }
+        if c.guide
+            && self.cards.iter().any(|v| {
+                v.guide
+                    && v.id != c.id
+                    && v.fields[3].eq_ignore_ascii_case(&c.fields[3])
+                    && ((!c.series.is_empty() && c.series == v.series)
+                        || (v.fields[0].eq_ignore_ascii_case(&c.fields[0])
+                            && v.fields[2].eq_ignore_ascii_case(&c.fields[2])))
+            })
+        {
+            self.error = "同机构、同名称及版本的指南已存在，请检查回收站或修改版本号".into();
+            self.tab = 0;
             cx.notify();
             return;
         }
@@ -207,7 +240,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Breast Evidence   /   0.1.7".into()),
+                    title: Some("Breast Evidence   /   0.1.9".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -232,6 +265,9 @@ impl Render for Desk {
             return self.reader_view(cx);
         }
         let [paper, side, ink, muted, accent, tint, line] = palette(self.dark);
+        if self.book.is_some() {
+            return self.book_view([paper, side, ink, muted, accent, tint, line], cx);
+        }
         if self.center.open {
             return self.import_view([paper, side, ink, muted, accent, tint, line], cx);
         }
@@ -311,15 +347,6 @@ impl Render for Desk {
                         cx.notify()
                     },
                 )))
-                .child(
-                    button(51, false)
-                        .child("腋窝研究比较")
-                        .on_click(cx.listener(|s, _, _, cx| {
-                            s.comparing = true;
-                            s.copied = false;
-                            cx.notify()
-                        })),
-                )
                 .children(
                     ["临床研究库", "临床指南", "收藏夹", "回收站"]
                         .into_iter()
@@ -401,7 +428,7 @@ impl Render for Desk {
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("本地研究库  ·  0.1.7"),
+                    .child("本地研究库  ·  0.1.9"),
             );
         let list = column()
             .w(px(225.))
@@ -454,7 +481,7 @@ impl Render for Desk {
                                             } else {
                                                 "草稿"
                                             },
-                                            c.fields[1]
+                                            if c.guide { c.version() } else { &c.fields[1] }
                                         ),
                                     )),
                             )
@@ -471,6 +498,43 @@ impl Render for Desk {
             .map(|e| &e.0)
             .or_else(|| visible.iter().copied().find(|c| c.id == self.selected));
         let mut detail = column().flex_1().min_w_0().p_5().gap_3();
+        if self.scope == 0 && !editing {
+            detail = detail.child(
+                row()
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(line)
+                    .pb_2()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("临床研究库"))
+                    .child(
+                        button(51, true)
+                            .child(if self.topics_open {
+                                "专题比较  ▴"
+                            } else {
+                                "专题比较  ▾"
+                            })
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.topics_open = !s.topics_open;
+                                cx.notify()
+                            })),
+                    ),
+            );
+            if self.topics_open {
+                detail = detail.child(
+                    row().justify_end().child(
+                        button(54, false)
+                            .bg(side)
+                            .child("腋窝管理研究比较（6项）")
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.topics_open = false;
+                                s.comparing = true;
+                                s.copied = false;
+                                cx.notify()
+                            })),
+                    ),
+                );
+            }
+        }
         if !self.error.is_empty() {
             detail = detail.child(div().text_color(rgb(0xe06848)).child(self.error.clone()));
         }
@@ -571,6 +635,25 @@ impl Render for Desk {
                             c.fields[0].clone()
                         }),
                 )
+                .when(c.guide && !editing && !c.deleted, |d| {
+                    let copy = c.clone();
+                    d.child(
+                        row()
+                            .gap_2()
+                            .child(button(75, true).child("章节与版本").on_click(cx.listener(
+                                move |s, _, _, cx| {
+                                    s.book = Some(book::Book::new(copy.clone()));
+                                    cx.notify()
+                                },
+                            )))
+                            .child(div().flex_1().truncate().text_color(muted).child(format!(
+                                "{} · {} 章 · {} 条推荐",
+                                c.version(),
+                                c.chapters.len() + usize::from(!c.fields[8].is_empty()),
+                                c.count_recs() + usize::from(!c.fields[8].is_empty())
+                            ))),
+                    )
+                })
                 .child(
                     row().children(
                         (if c.guide { GTABS } else { TABS })
@@ -591,6 +674,30 @@ impl Render for Desk {
                         .id(("fields", self.tab))
                         .flex_1()
                         .overflow_y_scroll()
+                        .when(c.guide && self.tab == 2 && !editing && !c.deleted, |ui| {
+                            ui.children(c.chapters.iter().enumerate().map(|(k, section)| {
+                                let owner = c.id.clone();
+                                row()
+                                    .id(("jump", k))
+                                    .cursor_pointer()
+                                    .p_2()
+                                    .flex_shrink_0()
+                                    .text_color(accent)
+                                    .child(format!(
+                                        "{} · {} 条推荐  ›",
+                                        section.title,
+                                        section.recommendations.len()
+                                    ))
+                                    .on_click(cx.listener(move |s, _, _, cx| {
+                                        if let Some(card) = s.cards.iter().find(|x| x.id == owner) {
+                                            let mut view = book::Book::new(card.clone());
+                                            view.section = k;
+                                            s.book = Some(view);
+                                            cx.notify()
+                                        }
+                                    }))
+                            }))
+                        })
                         .when(self.tab == 4 && !editing && !c.deleted, |ui| {
                             ui.child(
                                 column()
