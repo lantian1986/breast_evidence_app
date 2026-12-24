@@ -100,6 +100,7 @@ pub fn lookup(id: &str) -> Option<Metadata> {
             ("query", query.as_str()),
             ("format", "json"),
             ("pageSize", "2"),
+            ("resultType", "core"),
         ],
     )
     .ok()?;
@@ -126,19 +127,21 @@ pub fn lookup(id: &str) -> Option<Metadata> {
                 if !d.is_empty() {
                     ids.push(format!("DOI {d}"))
                 }
-                let author = string(&r["authorString"])
-                    .split(',')
-                    .next()
-                    .unwrap_or("")
-                    .to_string();
                 return Some(Metadata {
                     title,
                     ids: ids.join(" · "),
-                    source: format!(
-                        "{} · {} · {} · Europe PMC",
-                        author,
-                        string(&r["journalTitle"]),
-                        string(&r["pubYear"])
+                    source: citation(
+                        &string(&r["authorString"]),
+                        &string(&r["journalInfo"]["journal"]["title"]),
+                        &[
+                            string(&r["electronicPublicationDate"]),
+                            string(&r["journalInfo"]["dateOfPublication"]),
+                            string(&r["pubYear"]),
+                        ]
+                        .into_iter()
+                        .find(|s| !s.is_empty())
+                        .unwrap_or_default(),
+                        "Europe PMC",
                     ),
                 });
             }
@@ -153,11 +156,7 @@ pub fn lookup(id: &str) -> Option<Metadata> {
             return Some(Metadata {
                 title,
                 ids: format!("DOI {id}"),
-                source: format!(
-                    "{} · {} · Crossref",
-                    string(&m["author"][0]["family"]),
-                    string(&m["container-title"][0])
-                ),
+                source: crossref_citation(m),
             });
         }
     }
@@ -185,6 +184,68 @@ fn metadata_live() {
     for id in ["28898379", "10.1001/jama.2017.11470"] {
         let m = lookup(id).expect("metadata unavailable");
         assert!(m.title.contains("Z0011"));
+        assert!(
+            m.source.contains("Giuliano") && m.source.contains("JAMA") && m.source.contains("2017")
+        );
+        assert!(m.ids.contains("28898379") && m.ids.contains("10.1001/jama.2017.11470"));
         println!("{} {}", m.ids, m.source);
     }
+}
+
+pub fn citation(author: &str, journal: &str, date: &str, source: &str) -> String {
+    let mut fields = vec![];
+    for (label, value) in [("发表", date), ("期刊", journal), ("作者", author)] {
+        if !value.is_empty() {
+            fields.push(format!("{label} {value}"))
+        }
+    }
+    if !fields.is_empty() {
+        fields.push(source.to_string())
+    }
+    fields.join(" · ")
+}
+fn crossref_citation(m: &Value) -> String {
+    let authors = m["author"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|a| {
+            let name = string(&a["name"]);
+            if !name.is_empty() {
+                name
+            } else {
+                format!("{} {}", string(&a["given"]), string(&a["family"]))
+                    .trim()
+                    .to_string()
+            }
+        })
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let date = ["published-online", "published", "published-print", "issued"]
+        .iter()
+        .find_map(|key| {
+            let parts = m[*key]["date-parts"][0].as_array()?;
+            let year = parts.first()?.as_u64()?;
+            let mut value = year.to_string();
+            for part in parts.iter().skip(1).take(2) {
+                value.push_str(&format!("-{:02}", part.as_u64()?))
+            }
+            Some(value)
+        })
+        .unwrap_or_default();
+    citation(
+        &authors,
+        &string(&m["container-title"][0]),
+        &date,
+        "Crossref",
+    )
+}
+#[test]
+fn crossref_fields() {
+    let v = serde_json::json!({"author":[{"family":"A","given":"Demo"},{"name":"Demo Group"}],"container-title":["Journal"],"published-online":{"date-parts":[[2025,1,2]]}});
+    assert_eq!(
+        crossref_citation(&v),
+        "发表 2025-01-02 · 期刊 Journal · 作者 Demo A, Demo Group · Crossref"
+    );
 }

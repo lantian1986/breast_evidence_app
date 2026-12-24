@@ -33,6 +33,7 @@ actions!(
 );
 
 pub struct TextInput {
+    pub secret: bool,
     focus_handle: FocusHandle,
     pub content: SharedString,
     placeholder: SharedString,
@@ -138,6 +139,9 @@ impl TextInput {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.secret {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -145,6 +149,9 @@ impl TextInput {
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.secret {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -271,7 +278,11 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
+        if self.secret {
+            None
+        } else {
+            Some(self.content[range].to_string())
+        }
     }
 
     fn selected_text_range(
@@ -307,6 +318,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.secret && !new_text.is_ascii() {
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -329,6 +343,9 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.secret && !new_text.is_ascii() {
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -443,7 +460,11 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
-        let content = input.content.clone();
+        let content = if input.secret {
+            "*".repeat(input.content.len()).into()
+        } else {
+            input.content.clone()
+        };
         let selected_range = input.selected_range.clone();
         let cursor = input.cursor_offset();
         let style = window.text_style();
@@ -647,6 +668,7 @@ pub fn bind(cx: &mut App) {
 pub fn field(val: &str, hint: &str, cx: &mut App) -> Entity<TextInput> {
     cx.new(|cx| TextInput {
         focus_handle: cx.focus_handle(),
+        secret: false,
         content: val.to_owned().into(),
         placeholder: hint.to_owned().into(),
         selected_range: 0..0,

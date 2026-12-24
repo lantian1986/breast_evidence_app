@@ -1,5 +1,7 @@
 #[path = "ai.rs"]
 pub mod ai;
+#[path = "biblio.rs"]
+mod biblio;
 use super::*;
 use crate::ids::{identifiers, lookup, valid};
 use serde::Deserialize;
@@ -100,7 +102,11 @@ impl Item {
         if ids.is_empty() {
             return;
         }
-        let Some(m) = lookup(&ids[0]) else {
+        self.apply_metadata(&ids.iter().find_map(|id| lookup(id)))
+    }
+    pub fn apply_metadata(&mut self, result: &Option<crate::ids::Metadata>) {
+        let ids = self.ids();
+        let Some(m) = result else {
             self.note = "未找到匹配元数据或网络不可用，可重试".into();
             return;
         };
@@ -115,10 +121,10 @@ impl Item {
             self.selected = false;
             return;
         }
-        if self.raw && (!self.card.guide || self.pdf.is_none()) {
-            self.card.fields[0] = m.title
+        if self.raw {
+            self.card.fields[0] = m.title.clone()
         }
-        if !self.card.guide && self.card.fields[16].is_empty() {
+        if !m.source.is_empty() && (self.raw || self.card.fields[16].is_empty()) {
             self.card.fields[16] = m.source.clone()
         }
         for id in returned {
@@ -129,7 +135,11 @@ impl Item {
                 ));
             }
         }
-        self.note = m.source;
+        self.note = if m.source.is_empty() {
+            "已匹配题名".into()
+        } else {
+            m.source.clone()
+        };
     }
 }
 fn inspect(path: &Path, extract: bool) -> Fallible<Item> {
@@ -150,20 +160,16 @@ fn inspect(path: &Path, extract: bool) -> Fallible<Item> {
     };
     i.card.fields[0] = name.clone();
     if extract {
-        let content = std::panic::catch_unwind(|| {
-            lopdf::Document::load_mem(&bytes)
-                .ok()?
-                .extract_text(&[1])
-                .ok()
-        })
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+        let local = std::panic::catch_unwind(|| biblio::read(&bytes)).unwrap_or_default();
+        if !local.title.is_empty() {
+            i.card.fields[0] = local.title
+        }
+        i.card.fields[16] = crate::ids::citation(&local.author, &local.journal, &local.date, "PDF");
         let mut ids = identifiers(
             &name,
             (6..=9).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_digit()),
         );
-        for id in identifiers(&content, false) {
+        for id in local.ids {
             if !ids.contains(&id) {
                 ids.push(id)
             }
@@ -180,9 +186,9 @@ fn inspect(path: &Path, extract: bool) -> Fallible<Item> {
                 .collect::<Vec<_>>()
                 .join(" · ");
             i.note = if ids.is_empty() {
-                "未识别编号，使用文件名"
+                "未识别编号，保留本地信息，请核对"
             } else {
-                "文件名或首页候选，请核对"
+                "PDF 或文件名候选，请核对"
             }
             .into()
         }

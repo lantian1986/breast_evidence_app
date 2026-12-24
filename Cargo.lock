@@ -680,14 +680,17 @@ dependencies = [
 
 [[package]]
 name = "breast-evidence"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
+ "async-channel 2.5.0",
  "gpui",
  "hayro",
  "image",
  "lopdf",
+ "raw-window-handle",
  "regex",
  "rfd",
+ "roxmltree 0.20.0",
  "rusqlite",
  "serde",
  "serde_json",
@@ -695,6 +698,9 @@ dependencies = [
  "tempfile",
  "unicode-segmentation",
  "url",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

@@ -1,6 +1,6 @@
-# Breast Evidence 0.1.9
+# Breast Evidence 0.1.10
 
-运行 dist/v0.1.9/BreastEvidence.exe。智能导入中心支持本地 PDF 全文解析和可选的 AI 研究、指南提取。[模型配置与核对流程](docs/AI.md)
+运行 dist/v0.1.10/BreastEvidence.exe。直接拖入 PDF 自动识别题录，仅用 DOI / PMID 联网补全。主页左下角「设置」可配置 API。[导入说明](docs/IMPORT.md)。智能导入中心支持本地 PDF 全文解析和可选的 AI 研究、指南提取。[模型配置与核对流程](docs/AI.md)
 
 进入临床指南，保存卡片后选择「章节与版本」。支持多条推荐、原文定位、另存新版与版本对照。[指南使用说明](docs/GUIDES.md) · [双版本 JSON 示例](docs/guide-example.json)
 ## 0.1.7 说明

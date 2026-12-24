@@ -3,6 +3,7 @@ mod backup;
 mod book;
 mod center;
 mod compare;
+mod drop_files;
 mod ids;
 mod input;
 mod panel;
@@ -240,14 +241,40 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Breast Evidence   /   0.1.9".into()),
+                    title: Some("Breast Evidence   /   0.1.10".into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(860.), px(545.))),
                 ..Default::default()
             },
-            |_, cx| cx.new(Desk::new),
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut app = Desk::new(cx);
+                    if let Some(rx) = drop_files::install(window) {
+                        cx.spawn(async move |this, cx| {
+                            while let Ok(paths) = rx.recv().await {
+                                if this.update(cx, |s, cx| s.receive_files(paths, cx)).is_err() {
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
+                    } else {
+                        app.error
+                            .push_str(" 无法启用 Windows 拖放，请使用选择文件。")
+                    }
+                    let paths: Vec<_> = std::env::args_os()
+                        .skip(1)
+                        .map(std::path::PathBuf::from)
+                        .filter(|p| p.is_file() || p.is_dir())
+                        .collect();
+                    if !paths.is_empty() {
+                        app.receive_files(paths, cx)
+                    }
+                    app
+                })
+            },
         )
         .unwrap();
         cx.on_window_closed(|cx| {
@@ -411,6 +438,17 @@ impl Render for Desk {
                     },
                 )))
             })
+            .child(div().when(!editing, |d| {
+                d.child(
+                    button(55, false)
+                        .child("设置")
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.center.open = true;
+                            s.center.settings = true;
+                            cx.notify()
+                        })),
+                )
+            }))
             .child(
                 button(2, false)
                     .child(if self.dark {
@@ -428,7 +466,7 @@ impl Render for Desk {
                     .px_3()
                     .text_xs()
                     .text_color(muted)
-                    .child("本地研究库  ·  0.1.9"),
+                    .child("本地研究库  ·  0.1.10"),
             );
         let list = column()
             .w(px(225.))

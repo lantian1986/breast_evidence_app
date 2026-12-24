@@ -10,8 +10,75 @@ pub struct Config {
     pub endpoint: String,
     pub model: String,
     pub auth: bool,
+    #[serde(skip)]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed: Vec<u8>,
+}
+// Windows DPAPI binds ciphertext to this user and the exact API endpoint.
+fn protect(data: &[u8], endpoint: &str, encrypt: bool) -> Fallible<Vec<u8>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
+    let blob = |b: &[u8]| CRYPT_INTEGER_BLOB {
+        cbData: b.len() as u32,
+        pbData: b.as_ptr().cast_mut(),
+    };
+    let input = blob(data);
+    let entropy = blob(endpoint.as_bytes());
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: inputs are borrowed for the duration of the call. DPAPI owns
+    // the allocated output until copied here and freed with LocalFree.
+    unsafe {
+        let ok = if encrypt {
+            CryptProtectData(
+                &input,
+                null(),
+                &entropy,
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        } else {
+            CryptUnprotectData(
+                &input,
+                null_mut(),
+                &entropy,
+                null(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        };
+        if ok == 0 || out.pbData.is_null() {
+            return Err("无法加密或读取 API Key，请检查 Windows 账户和接口地址，或重新填写".into());
+        }
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        Ok(bytes)
+    }
 }
 impl Config {
+    pub fn token(&self) -> Fallible<String> {
+        let k = if !self.key.is_empty() {
+            self.key.clone()
+        } else if !self.sealed.is_empty() {
+            String::from_utf8(protect(&self.sealed, &self.endpoint, false)?)
+                .map_err(|_| "密钥不可用，请重新填写")?
+        } else if self.auth {
+            std::env::var("BE_AI_KEY").unwrap_or_default()
+        } else {
+            return Ok(String::new());
+        };
+        if k.is_empty()
+            || !k
+                .bytes()
+                .all(|c| c.is_ascii_graphic() && c != b'"' && c != 92)
+        {
+            return Err("请填写有效 API Key，或检查 BE_AI_KEY".into());
+        }
+        Ok(k)
+    }
     pub fn validate(&self) -> Fallible<()> {
         let u = url::Url::parse(&self.endpoint).map_err(|_| "请填写完整接口地址")?;
         if !(u.scheme() == "https"
@@ -39,7 +106,14 @@ impl Config {
         self.validate()?;
         let dir = root.join("config");
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join("ai.json"), serde_json::to_vec_pretty(self)?)?;
+        let mut saved = self.clone();
+        if !self.key.is_empty() || !self.sealed.is_empty() {
+            saved.sealed = protect(self.token()?.as_bytes(), &self.endpoint, true)?;
+            saved.auth = false;
+        }
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        temp.write_all(&serde_json::to_vec_pretty(&saved)?)?;
+        temp.persist(dir.join("ai.json"))?;
         Ok(())
     }
     pub fn load(root: &Path) -> Self {
@@ -52,15 +126,8 @@ impl Config {
         self.validate()?;
         let body=json!({"model":self.model,"stream":false,"messages":[{"role":"system","content":system},{"role":"user","content":user}]}).to_string();
         let mut config = format!("data-raw = {}\n", serde_json::to_string(&body)?);
-        if self.auth {
-            let k = std::env::var("BE_AI_KEY").unwrap_or_default();
-            if k.is_empty()
-                || !k
-                    .bytes()
-                    .all(|c| c.is_ascii_graphic() && c != b'"' && c != b'\\')
-            {
-                return Err("请配置 Windows 环境变量 BE_AI_KEY 后重启程序".into());
-            }
+        let k = self.token()?;
+        if !k.is_empty() {
             config.push_str(&format!("header = \"Authorization: Bearer {k}\"\n"));
         }
         let bin = PathBuf::from(std::env::var_os("SystemRoot").ok_or("缺少 Windows 系统路径")?)
@@ -351,6 +418,37 @@ mod tests {
         inspect(&path, true)
     }
     #[test]
+    fn local_bibliography_and_enrichment() -> Fallible<()> {
+        use lopdf::{dictionary, text_string};
+        let dir = tempfile::tempdir()?;
+        let _ = sample(dir.path())?;
+        let path = dir.path().join("demo.pdf");
+        let mut doc = lopdf::Document::load(&path)?;
+        let info=doc.add_object(dictionary!{"Title"=>text_string("演示题名"),"Author"=>text_string("Demo Author"),"DOI"=>text_string("10.1234/demo"),"CreationDate"=>text_string("D:20010101")});
+        doc.trailer.set("Info", info);
+        doc.save(&path)?;
+        let mut item = scan(vec![path], String::new(), false).remove(0);
+        assert_eq!(item.card.fields[0], "演示题名");
+        assert_eq!(item.ids(), ["10.1234/demo"]);
+        item.apply_metadata(&None);
+        assert!(
+            item.card.fields[16].contains("Demo Author") && !item.card.fields[16].contains("2001")
+        );
+        item.apply_metadata(&Some(crate::ids::Metadata {
+            title: "演示文献".into(),
+            source: "演示期刊 · 演示作者".into(),
+            ids: "DOI 10.1234/demo · PMID 12345678".into(),
+        }));
+        assert_eq!(item.ids(), ["10.1234/demo", "12345678"]);
+        let mut store = Store::open(dir.path())?;
+        let id = store.commit_item(&item)?;
+        let saved = store.all()?.into_iter().find(|c| c.id == id).unwrap();
+        assert_eq!(saved.fields[0], "演示文献");
+        assert_eq!(saved.fields[16], item.card.fields[16]);
+        assert_eq!(saved.fields[17], item.card.fields[17]);
+        Ok(())
+    }
+    #[test]
     fn config_and_local_pages() -> Fallible<()> {
         let dir = tempfile::tempdir()?;
         let i = sample(dir.path())?;
@@ -368,6 +466,7 @@ mod tests {
             endpoint: "https://example.org/v1/chat/completions".into(),
             model: "demo".into(),
             auth: true,
+            ..Default::default()
         };
         cfg.save(dir.path())?;
         assert_eq!(Config::load(dir.path()).model, "demo");
@@ -432,6 +531,7 @@ mod tests {
             endpoint: format!("http://{}/v1/chat/completions", server.local_addr()?),
             model: "demo".into(),
             auth: false,
+            ..Default::default()
         };
         let worker = std::thread::spawn(move || {
             let (mut stream, _) = server.accept().unwrap();
@@ -471,4 +571,26 @@ mod tests {
         assert_eq!(db.documents()?[0].links, vec![(4, 3)]);
         Ok(())
     }
+}
+
+#[test]
+fn encrypted_key_roundtrip() -> Fallible<()> {
+    let dir = tempfile::tempdir()?;
+    let cfg = Config {
+        endpoint: "https://example.org/v1/chat/completions".into(),
+        model: "demo".into(),
+        key: "dummy-test-secret".into(),
+        ..Default::default()
+    };
+    cfg.save(dir.path())?;
+    let file = fs::read_to_string(dir.path().join("config/ai.json"))?;
+    assert!(!file.contains(&cfg.key));
+    let mut saved = Config::load(dir.path());
+    assert_eq!(saved.token()?, cfg.key);
+    saved.endpoint = "https://other.example.org".into();
+    assert!(saved.token().is_err());
+    saved.sealed.clear();
+    saved.save(dir.path())?;
+    assert_eq!(Config::load(dir.path()).token()?, "");
+    Ok(())
 }
